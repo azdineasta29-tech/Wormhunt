@@ -1,0 +1,9 @@
+{
+  "name": "wormhunt-server",
+  "version": "1.0.0",
+  "description": "Multiplayer relay + admin panel for the Worm Hunt game (zero dependencies)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=16" },
+  "license": "MIT"
+}

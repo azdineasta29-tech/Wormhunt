@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>لوحة تحكم صيد الديدان</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#0d1b3d;color:#fff;padding:12px}
+h1{font-size:20px;margin:0 0 10px}.card{background:#142a5c;border-radius:14px;padding:12px;margin-bottom:10px}
+input,select,button{font:inherit;border-radius:9px;border:0;padding:8px 10px}input,select{background:#0d1b3d;color:#fff;border:1px solid #3a5aa0;width:100%}
+button{background:#2f7bff;color:#fff;font-weight:700;cursor:pointer}button.red{background:#e03a3a}button.gray{background:#4a5670}button.gold{background:#f7b81f;color:#4a2f00}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.p{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid #2a4580;padding:9px 0}
+.p:first-child{border-top:0}.tag{font-size:11px;padding:2px 7px;border-radius:99px;background:#4a5670;margin-inline-start:5px}.on{background:#1f9d55}.pl{background:#d48a00}.bn{background:#e03a3a}
+.s{font-size:12px;opacity:.75}#login{max-width:340px;margin:60px auto}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:14px}.modal .card{width:100%;max-width:380px;margin:0}
+label{display:block;font-size:13px;margin:8px 0 3px}
+</style></head><body>
+<div id="login" class="card"><h1>🔐 لوحة التحكم</h1><label>كلمة السر</label><input id="pw" type="password" autocomplete="current-password"><div style="height:10px"></div><button id="go" style="width:100%">دخول</button><p class="s" id="lerr"></p></div>
+<div id="app" style="display:none">
+  <h1>🐛 لوحة تحكم صيد الديدان</h1>
+  <div class="card row" style="justify-content:space-between"><div id="stats" class="s"></div><div class="row"><button class="gold" id="giftAll">🎁 هدية للجميع</button><button class="gray" id="out">خروج</button></div></div>
+  <input id="q" placeholder="🔎 بحث بالاسم أو المعرّف" style="margin-bottom:10px">
+  <div class="card" id="list"></div>
+</div>
+<div class="modal" id="gm"><div class="card">
+  <h1 id="gt">🎁 إرسال هدية</h1>
+  <label>عملات 🪙</label><input id="gc" type="number" min="0" value="0">
+  <label>جواهر 💎</label><input id="gg" type="number" min="0" value="0">
+  <label>سكين</label><select id="gs"><option value="">— بدون —</option></select>
+  <label>رسالة (اختياري)</label><input id="gmsg" maxlength="80" placeholder="هدية من الإدارة">
+  <div class="row" style="margin-top:12px"><button id="gsend" style="flex:1">إرسال</button><button class="gray" id="gcancel">إلغاء</button></div>
+</div></div>
+<script>
+const SKINS={classic:'الكلاسيكية',ruby:'ياقوت',gold:'ذهبية',ocean:'المحيط',galaxy:'المجرّة',ghost:'الشبح',fire:'اللهب',rainbow:'قوس قزح',diamond:'الألماس',aurora:'الشفق القطبي',void:'الفراغ',cobra:'الكوبرا',zombie:'الزومبي',skeleton:'الهيكل العظمي',magma:'شيطان الحمم',toxic:'السم القاتل',vampire:'مصاص الدماء',dragon:'التنين',robot:'الروبوت',crystal:'البلّور الجليدي',mummy:'المومياء',electric:'الكهربائي',candy:'الحلوى'};
+const $=id=>document.getElementById(id);let PW=sessionStorage.getItem('whpw')||'',players=[],target=null,timer=null;
+$('gs').innerHTML+=Object.entries(SKINS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path,body){const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'x-admin':PW,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});if(r.status===401){logout();throw 0}return r.json()}
+function logout(){sessionStorage.removeItem('whpw');PW='';clearInterval(timer);$('app').style.display='none';$('login').style.display='block'}
+async function load(){try{const d=await api('players');players=d.players;$('stats').textContent=`متصل الآن: ${d.online} · لاعبون مسجّلون: ${players.length} · غرف: ${d.rooms.map(r=>r.n).join(', ')||'0'}`;render()}catch(e){}}
+function ago(t){if(!t)return'—';const s=(Date.now()-t)/1000|0;return s<60?'الآن':s<3600?(s/60|0)+' د':s<86400?(s/3600|0)+' س':(s/86400|0)+' يوم'}
+function render(){
+  const q=$('q').value.trim().toLowerCase();
+  const l=players.filter(p=>!q||p.name.toLowerCase().includes(q)||p.id.toLowerCase().includes(q));
+  $('list').innerHTML=l.length?l.map(p=>`<div class="p"><div><b>${esc(p.name)}</b>
+    ${p.online?`<span class="tag ${p.playing?'pl':'on'}">${p.playing?'يلعب':'متصل'}</span>`:''}${p.banned?'<span class="tag bn">محظور</span>':''}
+    <div class="s">أفضل نتيجة ${p.best} · جولات ${p.games} · آخر ظهور ${ago(p.last)}${p.pending?' · هدايا معلّقة '+p.pending:''}${p.banned&&p.reason?' · السبب: '+esc(p.reason):''}</div><div class="s" style="font-family:monospace">${esc(p.id.slice(0,10))}…</div></div>
+    <div class="row">${p.banned?`<button class="gray" onclick="unban('${p.id}')">فك الحظر</button>`:`<button class="red" onclick="ban('${p.id}')">حظر</button>`}
+    <button class="gold" onclick="gift('${p.id}')">🎁</button>${p.online?`<button class="gray" onclick="kick('${p.id}')">طرد</button>`:''}</div></div>`).join(''):'<div class="s">لا يوجد لاعبون بعد</div>';
+}
+async function ban(id){const r=prompt('سبب الحظر (اختياري)');if(r===null)return;await api('ban',{id,reason:r});load()}
+async function unban(id){await api('unban',{id});load()}
+async function kick(id){await api('kick',{id});load()}
+function gift(id){target=id;$('gt').textContent=id==='*'?'🎁 هدية لكل اللاعبين':'🎁 إرسال هدية';$('gm').style.display='flex'}
+$('giftAll').onclick=()=>gift('*');$('gcancel').onclick=()=>$('gm').style.display='none';
+$('gsend').onclick=async()=>{const b={c:+$('gc').value||0,g:+$('gg').value||0,skin:$('gs').value,msg:$('gmsg').value};if(target==='*')b.all=true;else b.id=target;
+  const r=await api('gift',b);$('gm').style.display='none';alert(r.sent?`تم الإرسال (${r.sent})`:'لم يُرسل شيء — اختر قيمة');load()};
+$('q').oninput=render;$('out').onclick=logout;
+async function start(){$('login').style.display='none';$('app').style.display='block';await load();timer=setInterval(load,4000)}
+$('go').onclick=async()=>{PW=$('pw').value;sessionStorage.setItem('whpw',PW);try{await api('players');start()}catch(e){$('lerr').textContent='كلمة السر غير صحيحة'}};
+$('pw').addEventListener('keydown',e=>{if(e.key==='Enter')$('go').click()});
+if(PW)api('players').then(start).catch(()=>{});
+</script></body></html>
