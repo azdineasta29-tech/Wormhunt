@@ -190,7 +190,11 @@ function giveGift(p, g) {
 
 const server = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
-  if (url === '/' || url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('Worm Hunt server OK'); }
+  if (url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('Worm Hunt server OK'); }
+  if (url === '/' || url === '/play' || url === '/index.html') {
+    try { const html = fs.readFileSync(path.join(__dirname, 'game.html')); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); return res.end(html); }
+    catch (e) { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('Worm Hunt server OK (game.html not uploaded yet)'); }
+  }
   if (url === '/admin') {
     try { const h = fs.readFileSync(path.join(__dirname, 'admin.html')); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(h); }
     catch (e) { res.writeHead(500); return res.end('admin.html missing'); }
