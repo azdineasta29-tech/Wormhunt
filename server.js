@@ -191,6 +191,11 @@ function giveGift(p, g) {
 const server = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('Worm Hunt server OK'); }
+  const STATIC = { '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/icon-maskable-512.png': 'image/png' };
+  if (STATIC[url]) {
+    try { const buf = fs.readFileSync(path.join(__dirname, url.slice(1))); res.writeHead(200, { 'content-type': STATIC[url], 'cache-control': 'no-cache' }); return res.end(buf); }
+    catch (e) { res.writeHead(404); return res.end('not found'); }
+  }
   if (url === '/' || url === '/play' || url === '/index.html') {
     try { const html = fs.readFileSync(path.join(__dirname, 'game.html')); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); return res.end(html); }
     catch (e) { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('Worm Hunt server OK (game.html not uploaded yet)'); }
