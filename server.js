@@ -149,8 +149,15 @@ function regLimited(ip) { const f = regs.get(ip); if (!f || Date.now() - f.t > 3
 setInterval(() => { const n = Date.now(); for (const [k, f] of fails) if (n - f.t > WIN) fails.delete(k); for (const [k, f] of regs) if (n - f.t > 3600000) regs.delete(k); }, 600000);
 function newToken(a) { const tok = crypto.randomBytes(24).toString('hex'); a.tokens = (a.tokens || []).slice(-4); a.tokens.push(sha(tok)); return tok; }
 function cleanData(d) { try { const t = JSON.stringify(d); if (t.length > 58000) return null; return JSON.parse(t); } catch (e) { return null; } }
-function bind(c, pid, name) {
+const validDev = s => typeof s === 'string' && /^[a-zA-Z0-9_-]{12,64}$/.test(s);
+const bdev = () => db.bannedDevs || (db.bannedDevs = {});
+function bind(c, pid, name, dev) {
   const p = rec(pid, cleanName(name));
+  if (validDev(dev)) {
+    p.devs = (p.devs || []).filter(x => x !== dev).concat(dev).slice(-5);
+    if (bdev()[dev] && !p.banned) { p.banned = true; p.reason = bdev()[dev] === true ? '' : String(bdev()[dev]); }
+    if (p.banned) for (const d of p.devs) bdev()[d] = p.reason || true;
+  }
   if (p.banned) { c.conn.send({ t: 'banned', reason: p.reason || '' }); saveSoon(); setTimeout(() => c.conn.close(), 200); return null; }
   const old = clients.get(pid);
   if (old && old !== c) old.conn.close();
@@ -182,6 +189,7 @@ function onSocket(conn, ip) {
           if (m.t !== 'register' && tooMany(c.ip, key)) return err('toomany');
           if (m.t === 'register') {
             if (regLimited(c.ip)) return err('toomany');
+            if (validDev(m.dev) && bdev()[m.dev]) { conn.send({ t: 'banned', reason: bdev()[m.dev] === true ? '' : String(bdev()[m.dev]) }); return setTimeout(() => conn.close(), 200); }
             if (!validUser(m.u)) return err('baduser');
             if (!validPass(m.p)) return err('badpass');
             if (accts()[key]) return err('taken');
@@ -190,7 +198,7 @@ function onSocket(conn, ip) {
             const salt = crypto.randomBytes(16).toString('hex');
             const a = accts()[key] = { user: m.u, salt, hash: (await scryptP(m.p, salt)).toString('hex'), pid, created: Date.now(), data: cleanData(m.data), dataAt: Date.now(), tokens: [] };
             const tok = newToken(a);
-            const p = bind(c, pid, m.name || m.u); if (!p) return;
+            const p = bind(c, pid, m.name || m.u, m.dev); if (!p) return;
             c.acct = key; saveSoon();
             return conn.send({ t: 'authok', u: a.user, pid, tok, data: null, gifts: p.pending, online: clients.size });
           }
@@ -200,7 +208,7 @@ function onSocket(conn, ip) {
             const h = await scryptP(m.p, a.salt);
             if (!crypto.timingSafeEqual(h, Buffer.from(a.hash, 'hex'))) { noteFail(c.ip, key); return err('wrong'); }
             const tok = newToken(a);
-            const p = bind(c, a.pid, m.name || a.user); if (!p) return;
+            const p = bind(c, a.pid, m.name || a.user, m.dev); if (!p) return;
             c.acct = key; saveSoon();
             return conn.send({ t: 'authok', u: a.user, pid: a.pid, tok, data: a.data || null, gifts: p.pending, online: clients.size });
           }
@@ -208,7 +216,7 @@ function onSocket(conn, ip) {
           if (!a || typeof m.tok !== 'string') { noteFail(c.ip, key); return err('session'); }
           const th = sha(m.tok);
           if (!(a.tokens || []).includes(th)) { noteFail(c.ip, key); return err('session'); }
-          const p = bind(c, a.pid, m.name || a.user); if (!p) return;
+          const p = bind(c, a.pid, m.name || a.user, m.dev); if (!p) return;
           c.acct = key;
           return conn.send({ t: 'authok', u: a.user, pid: a.pid, tok: null, data: a.data || null, gifts: p.pending, online: clients.size });
         } catch (e) { console.error('auth error', e.message); err('error'); }
@@ -228,6 +236,7 @@ function onSocket(conn, ip) {
     if (m.t === 'hello') {
       if (!validId(m.id)) return conn.close();
       const p = rec(m.id, cleanName(m.name));
+      if (validDev(m.dev)) { p.devs = (p.devs || []).filter(x => x !== m.dev).concat(m.dev).slice(-5); if (bdev()[m.dev] && !p.banned) { p.banned = true; p.reason = bdev()[m.dev] === true ? '' : String(bdev()[m.dev]); } }
       if (p.banned) { conn.send({ t: 'banned', reason: p.reason || '' }); saveSoon(); return setTimeout(() => conn.close(), 200); }
       const old = clients.get(m.id);
       if (old && old !== c) old.conn.close();
@@ -327,6 +336,7 @@ const server = http.createServer(async (req, res) => {
     if (url === '/api/ban' || url === '/api/unban') {
       const p = db.players[b.id]; if (!p) return json(res, 404, { error: 'no such player' });
       p.banned = url === '/api/ban'; p.reason = p.banned ? String(b.reason || '').slice(0, 80) : '';
+      for (const d of (p.devs || [])) { if (p.banned) bdev()[d] = p.reason || true; else delete bdev()[d]; }
       const live = clients.get(p.id);
       if (live && p.banned) { live.conn.send({ t: 'banned', reason: p.reason }); setTimeout(() => live.conn.close(), 200); }
       saveSoon(); return json(res, 200, { ok: true });
