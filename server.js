@@ -139,9 +139,14 @@ const scryptP = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 32
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const validUser = u => typeof u === 'string' && /^[A-Za-z0-9_]{3,16}$/.test(u);
 const validPass = p => typeof p === 'string' && p.length >= 6 && p.length <= 64;
-const fails = new Map(); // ip -> {n, t}
-function tooMany(ip) { const f = fails.get(ip); return f && Date.now() - f.t < 10 * 60 * 1000 && f.n >= 8; }
-function noteFail(ip) { const f = fails.get(ip); if (!f || Date.now() - f.t > 10 * 60 * 1000) fails.set(ip, { n: 1, t: Date.now() }); else { f.n++; f.t = Date.now(); } }
+// حماية التخمين: المحاولات الفاشلة تُحسب لكل (عنوان + اسم مستخدم) حتى لا يُحظر لاعبون يشاركون نفس الشبكة (شبكات الجوال).
+const fails = new Map(); // key -> {n, t}
+const WIN = 10 * 60 * 1000;
+function tooMany(ip, user) { const f = fails.get(ip + '|' + user); return !!f && Date.now() - f.t < WIN && f.n >= 6; }
+function noteFail(ip, user) { const k = ip + '|' + user; const f = fails.get(k); if (!f || Date.now() - f.t > WIN) fails.set(k, { n: 1, t: Date.now() }); else { f.n++; f.t = Date.now(); } }
+const regs = new Map(); // ip -> {n, t}  (حد إنشاء الحسابات)
+function regLimited(ip) { const f = regs.get(ip); if (!f || Date.now() - f.t > 3600000) { regs.set(ip, { n: 1, t: Date.now() }); return false; } return ++f.n > 30; }
+setInterval(() => { const n = Date.now(); for (const [k, f] of fails) if (n - f.t > WIN) fails.delete(k); for (const [k, f] of regs) if (n - f.t > 3600000) regs.delete(k); }, 600000);
 function newToken(a) { const tok = crypto.randomBytes(24).toString('hex'); a.tokens = (a.tokens || []).slice(-4); a.tokens.push(sha(tok)); return tok; }
 function cleanData(d) { try { const t = JSON.stringify(d); if (t.length > 58000) return null; return JSON.parse(t); } catch (e) { return null; } }
 function bind(c, pid, name) {
@@ -174,8 +179,9 @@ function onSocket(conn, ip) {
         const err = code => conn.send({ t: 'autherr', code });
         try {
           const key = String(m.u || '').toLowerCase();
-          if (tooMany(c.ip)) return err('toomany');
+          if (m.t !== 'register' && tooMany(c.ip, key)) return err('toomany');
           if (m.t === 'register') {
+            if (regLimited(c.ip)) return err('toomany');
             if (!validUser(m.u)) return err('baduser');
             if (!validPass(m.p)) return err('badpass');
             if (accts()[key]) return err('taken');
@@ -190,18 +196,18 @@ function onSocket(conn, ip) {
           }
           const a = accts()[key];
           if (m.t === 'login') {
-            if (!a || !validPass(m.p)) { noteFail(c.ip); return err('wrong'); }
+            if (!a || !validPass(m.p)) { noteFail(c.ip, key); return err('wrong'); }
             const h = await scryptP(m.p, a.salt);
-            if (!crypto.timingSafeEqual(h, Buffer.from(a.hash, 'hex'))) { noteFail(c.ip); return err('wrong'); }
+            if (!crypto.timingSafeEqual(h, Buffer.from(a.hash, 'hex'))) { noteFail(c.ip, key); return err('wrong'); }
             const tok = newToken(a);
             const p = bind(c, a.pid, m.name || a.user); if (!p) return;
             c.acct = key; saveSoon();
             return conn.send({ t: 'authok', u: a.user, pid: a.pid, tok, data: a.data || null, gifts: p.pending, online: clients.size });
           }
           // auth: جلسة محفوظة بالتوكن
-          if (!a || typeof m.tok !== 'string') { noteFail(c.ip); return err('session'); }
+          if (!a || typeof m.tok !== 'string') { noteFail(c.ip, key); return err('session'); }
           const th = sha(m.tok);
-          if (!(a.tokens || []).includes(th)) { noteFail(c.ip); return err('session'); }
+          if (!(a.tokens || []).includes(th)) { noteFail(c.ip, key); return err('session'); }
           const p = bind(c, a.pid, m.name || a.user); if (!p) return;
           c.acct = key;
           return conn.send({ t: 'authok', u: a.user, pid: a.pid, tok: null, data: a.data || null, gifts: p.pending, online: clients.size });
