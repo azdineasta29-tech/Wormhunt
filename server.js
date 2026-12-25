@@ -17,12 +17,42 @@ if (!ADMIN_PASSWORD) console.warn('[!] ADMIN_PASSWORD is not set: the admin pane
 /* ---------------- persistent data ---------------- */
 let db = { players: {} };
 try { db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); if (!db.players) db.players = {}; } catch (e) {}
+/* ---- حفظ دائم اختياري في Supabase (SUPABASE_URL + SUPABASE_KEY). بدونهما يستعمل ملف محلي. ---- */
+const SB_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+const SB_KEY = (process.env.SUPABASE_KEY || '').trim();
+const REMOTE = !!(SB_URL && SB_KEY);
+const sbHeaders = () => { const h = { apikey: SB_KEY, 'content-type': 'application/json' }; if (SB_KEY.startsWith('eyJ')) h.Authorization = 'Bearer ' + SB_KEY; return h; }; // المفاتيح الجديدة sb_secret_ تُرسل في apikey فقط
+let remoteOk = false, remoteErr = '', remoteReady = false;
+async function remoteLoad() {
+  const r = await fetch(SB_URL + '/rest/v1/kv?key=eq.db&select=value', { headers: sbHeaders(), signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error('load HTTP ' + r.status + ' ' + (await r.text()).slice(0, 160));
+  const a = await r.json();
+  if (a && a[0] && a[0].value && a[0].value.players) {
+    const local = db.players; db = a[0].value;
+    for (const k of Object.keys(local)) if (!db.players[k]) db.players[k] = local[k]; // لاعبون جدد سُجّلوا أثناء انقطاع الاتصال
+  }
+  remoteOk = true; remoteErr = ''; remoteReady = true;
+}
+let remoteBusy = false, remoteAgain = false;
+async function remoteSave() {
+  if (!REMOTE || !remoteReady) return; // لا نكتب أبداً قبل نجاح التحميل الأول، حتى لا نمسح البيانات المخزنة
+  if (remoteBusy) { remoteAgain = true; return; }
+  remoteBusy = true;
+  try {
+    const r = await fetch(SB_URL + '/rest/v1/kv?on_conflict=key', { method: 'POST', headers: { ...sbHeaders(), Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key: 'db', value: db }), signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error('save HTTP ' + r.status + ' ' + (await r.text()).slice(0, 160));
+    remoteOk = true; remoteErr = '';
+  } catch (e) { remoteOk = false; remoteErr = e.message; console.error('remote save failed:', e.message); }
+  remoteBusy = false;
+  if (remoteAgain) { remoteAgain = false; remoteSave(); }
+}
 let saveTimer = null;
 function saveSoon() {
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    try { fs.writeFileSync(DATA_FILE + '.tmp', JSON.stringify(db)); fs.renameSync(DATA_FILE + '.tmp', DATA_FILE); } catch (e) { console.error('save failed', e.message); }
+    try { fs.writeFileSync(DATA_FILE + '.tmp', JSON.stringify(db)); fs.renameSync(DATA_FILE + '.tmp', DATA_FILE); } catch (e) { if (!REMOTE) console.error('save failed', e.message); }
+    remoteSave();
   }, 800);
 }
 const cleanName = s => String(s || '').replace(/[<>&"'`]/g, '').trim().slice(0, 14) || 'Player';
@@ -102,8 +132,30 @@ function rec(id, name) {
 }
 function profileMsg(p) { return { banned: p.banned, reason: p.reason, gifts: p.pending }; }
 
-function onSocket(conn) {
-  const c = { conn, pid: null, room: null, state: null, msgCount: 0, msgReset: Date.now() };
+/* ---------------- accounts (username + password) ---------------- */
+const REQUIRE_LOGIN = process.env.REQUIRE_LOGIN !== '0';
+const accts = () => db.accounts || (db.accounts = {});
+const scryptP = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 32, (e, k) => e ? no(e) : ok(k)));
+const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+const validUser = u => typeof u === 'string' && /^[A-Za-z0-9_]{3,16}$/.test(u);
+const validPass = p => typeof p === 'string' && p.length >= 6 && p.length <= 64;
+const fails = new Map(); // ip -> {n, t}
+function tooMany(ip) { const f = fails.get(ip); return f && Date.now() - f.t < 10 * 60 * 1000 && f.n >= 8; }
+function noteFail(ip) { const f = fails.get(ip); if (!f || Date.now() - f.t > 10 * 60 * 1000) fails.set(ip, { n: 1, t: Date.now() }); else { f.n++; f.t = Date.now(); } }
+function newToken(a) { const tok = crypto.randomBytes(24).toString('hex'); a.tokens = (a.tokens || []).slice(-4); a.tokens.push(sha(tok)); return tok; }
+function cleanData(d) { try { const t = JSON.stringify(d); if (t.length > 58000) return null; return JSON.parse(t); } catch (e) { return null; } }
+function bind(c, pid, name) {
+  const p = rec(pid, cleanName(name));
+  if (p.banned) { c.conn.send({ t: 'banned', reason: p.reason || '' }); saveSoon(); setTimeout(() => c.conn.close(), 200); return null; }
+  const old = clients.get(pid);
+  if (old && old !== c) old.conn.close();
+  if (c.pid && c.pid !== pid && clients.get(c.pid) === c) clients.delete(c.pid);
+  c.pid = pid; c.p = p; clients.set(pid, c);
+  return p;
+}
+
+function onSocket(conn, ip) {
+  const c = { conn, ip: ip || '?', acct: null, pid: null, room: null, state: null, msgCount: 0, msgReset: Date.now() };
   conn.onclose = () => {
     leaveRoom(c);
     if (c.pid && clients.get(c.pid) === c) clients.delete(c.pid);
@@ -112,10 +164,61 @@ function onSocket(conn) {
     const now = Date.now();
     if (now - c.msgReset > 1000) { c.msgReset = now; c.msgCount = 0; }
     if (++c.msgCount > 40) return;               // flood protection
-    if (txt.length > 4000) return;
+    if (txt.length > 70000) return;
     let m; try { m = JSON.parse(txt); } catch (e) { return; }
     if (!m || typeof m.t !== 'string') return;
+    if (txt.length > 4000 && m.t !== 'sync' && m.t !== 'register') return;
 
+    if (m.t === 'register' || m.t === 'login' || m.t === 'auth') {
+      (async () => {
+        const err = code => conn.send({ t: 'autherr', code });
+        try {
+          const key = String(m.u || '').toLowerCase();
+          if (tooMany(c.ip)) return err('toomany');
+          if (m.t === 'register') {
+            if (!validUser(m.u)) return err('baduser');
+            if (!validPass(m.p)) return err('badpass');
+            if (accts()[key]) return err('taken');
+            let pid = validId(m.id) ? m.id : crypto.randomBytes(16).toString('hex');
+            if (Object.values(accts()).some(a => a.pid === pid)) pid = crypto.randomBytes(16).toString('hex');
+            const salt = crypto.randomBytes(16).toString('hex');
+            const a = accts()[key] = { user: m.u, salt, hash: (await scryptP(m.p, salt)).toString('hex'), pid, created: Date.now(), data: cleanData(m.data), dataAt: Date.now(), tokens: [] };
+            const tok = newToken(a);
+            const p = bind(c, pid, m.name || m.u); if (!p) return;
+            c.acct = key; saveSoon();
+            return conn.send({ t: 'authok', u: a.user, pid, tok, data: null, gifts: p.pending, online: clients.size });
+          }
+          const a = accts()[key];
+          if (m.t === 'login') {
+            if (!a || !validPass(m.p)) { noteFail(c.ip); return err('wrong'); }
+            const h = await scryptP(m.p, a.salt);
+            if (!crypto.timingSafeEqual(h, Buffer.from(a.hash, 'hex'))) { noteFail(c.ip); return err('wrong'); }
+            const tok = newToken(a);
+            const p = bind(c, a.pid, m.name || a.user); if (!p) return;
+            c.acct = key; saveSoon();
+            return conn.send({ t: 'authok', u: a.user, pid: a.pid, tok, data: a.data || null, gifts: p.pending, online: clients.size });
+          }
+          // auth: جلسة محفوظة بالتوكن
+          if (!a || typeof m.tok !== 'string') { noteFail(c.ip); return err('session'); }
+          const th = sha(m.tok);
+          if (!(a.tokens || []).includes(th)) { noteFail(c.ip); return err('session'); }
+          const p = bind(c, a.pid, m.name || a.user); if (!p) return;
+          c.acct = key;
+          return conn.send({ t: 'authok', u: a.user, pid: a.pid, tok: null, data: a.data || null, gifts: p.pending, online: clients.size });
+        } catch (e) { console.error('auth error', e.message); err('error'); }
+      })();
+      return;
+    }
+    if (m.t === 'sync') {
+      if (!c.acct || !accts()[c.acct]) return;
+      const d = cleanData(m.data); if (!d) return;
+      accts()[c.acct].data = d; accts()[c.acct].dataAt = Date.now(); saveSoon(); return;
+    }
+    if (m.t === 'logout') {
+      const a = c.acct && accts()[c.acct];
+      if (a && typeof m.tok === 'string') a.tokens = (a.tokens || []).filter(x => x !== sha(m.tok));
+      c.acct = null; saveSoon(); return;
+    }
     if (m.t === 'hello') {
       if (!validId(m.id)) return conn.close();
       const p = rec(m.id, cleanName(m.name));
@@ -136,6 +239,7 @@ function onSocket(conn) {
     }
     if (m.t === 'join') {
       if (p.banned) return;
+      if (REQUIRE_LOGIN && !c.acct) return conn.send({ t: 'autherr', code: 'needlogin' });
       leaveRoom(c);
       const r = findRoom(); r.members.add(c); c.room = r;
       p.games++; saveSoon();
@@ -190,7 +294,7 @@ function giveGift(p, g) {
 
 const server = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
-  if (url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('Worm Hunt server OK'); }
+  if (url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('Worm Hunt server OK | storage: ' + (REMOTE ? (remoteOk ? 'supabase OK' : 'supabase ERROR ' + remoteErr) : 'local file (temporary)')); }
   const STATIC = { '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/icon-maskable-512.png': 'image/png' };
   if (STATIC[url]) {
     try { const buf = fs.readFileSync(path.join(__dirname, url.slice(1))); res.writeHead(200, { 'content-type': STATIC[url], 'cache-control': 'no-cache' }); return res.end(buf); }
@@ -207,7 +311,8 @@ const server = http.createServer(async (req, res) => {
   if (url.startsWith('/api/')) {
     if (!adminOk(req)) return json(res, 401, { error: 'unauthorized' });
     if (url === '/api/players' && req.method === 'GET') {
-      const list = Object.values(db.players).map(p => ({ id: p.id, name: p.name, banned: p.banned, reason: p.reason, last: p.last, first: p.first, best: p.best, games: p.games, pending: p.pending.length, online: clients.has(p.id), playing: !!(clients.get(p.id) && clients.get(p.id).room) }));
+      const byPid = {}; for (const a of Object.values(accts())) byPid[a.pid] = a.user;
+      const list = Object.values(db.players).map(p => ({ id: p.id, acct: byPid[p.id] || '', name: p.name, banned: p.banned, reason: p.reason, last: p.last, first: p.first, best: p.best, games: p.games, pending: p.pending.length, online: clients.has(p.id), playing: !!(clients.get(p.id) && clients.get(p.id).room) }));
       list.sort((a, b) => (b.online - a.online) || ((b.last || 0) - (a.last || 0)));
       return json(res, 200, { players: list, online: clients.size, rooms: rooms.map(r => ({ id: r.id, n: r.members.size })) });
     }
@@ -227,7 +332,15 @@ const server = http.createServer(async (req, res) => {
       else { const p = db.players[b.id]; if (!p) return json(res, 404, { error: 'no such player' }); if (giveGift(p, b)) n = 1; }
       saveSoon(); return json(res, 200, { ok: true, sent: n });
     }
-    if (url === '/api/delete') { delete db.players[b.id]; const live = clients.get(b.id); if (live) live.conn.close(); saveSoon(); return json(res, 200, { ok: true }); }
+    if (url === '/api/resetpw') {
+      const a = Object.values(accts()).find(x => x.pid === b.id);
+      if (!a) return json(res, 404, { error: 'no account' });
+      if (!validPass(b.password)) return json(res, 400, { error: 'password 6-64 chars' });
+      a.salt = crypto.randomBytes(16).toString('hex'); a.hash = (await scryptP(String(b.password), a.salt)).toString('hex'); a.tokens = [];
+      const live = clients.get(a.pid); if (live) live.conn.close();
+      saveSoon(); return json(res, 200, { ok: true });
+    }
+    if (url === '/api/delete') { for (const k of Object.keys(accts())) if (accts()[k].pid === b.id) delete accts()[k]; delete db.players[b.id]; const live = clients.get(b.id); if (live) live.conn.close(); saveSoon(); return json(res, 200, { ok: true }); }
     return json(res, 404, { error: 'not found' });
   }
   res.writeHead(404); res.end('not found');
@@ -238,9 +351,18 @@ server.on('upgrade', (req, sock) => {
   const accept = crypto.createHash('sha1').update(key + GUID).digest('base64');
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
   sock.setNoDelay(true);
-  onSocket(new Conn(sock));
+  onSocket(new Conn(sock), String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || sock.remoteAddress);
 });
 // keep-alive pings (also keeps proxies from dropping idle sockets)
 setInterval(() => { for (const c of clients.values()) c.conn.raw(frame(9, Buffer.from('p'))); }, 25000);
-server.listen(PORT, () => console.log('Worm Hunt server listening on :' + PORT + (ADMIN_PASSWORD ? '  (admin: /admin)' : '')));
-process.on('SIGTERM', () => { try { fs.writeFileSync(DATA_FILE, JSON.stringify(db)); } catch (e) {} process.exit(0); });
+(async () => {
+  if (REMOTE) {
+    try { await remoteLoad(); console.log('storage: supabase connected, players:', Object.keys(db.players).length); }
+    catch (e) {
+      remoteErr = e.message; console.error('storage: supabase load FAILED (' + e.message + ') — will retry; no remote writes until it succeeds');
+      const iv = setInterval(async () => { try { await remoteLoad(); clearInterval(iv); console.log('storage: supabase connected (late)'); remoteSave(); } catch (e2) { remoteErr = e2.message; } }, 30000);
+    }
+  } else console.warn('storage: local file only (data is lost when Render restarts). Set SUPABASE_URL + SUPABASE_KEY for permanent storage.');
+  server.listen(PORT, () => console.log('Worm Hunt server listening on :' + PORT + (ADMIN_PASSWORD ? '  (admin: /admin)' : '')));
+})();
+process.on('SIGTERM', async () => { try { fs.writeFileSync(DATA_FILE, JSON.stringify(db)); } catch (e) {} try { await Promise.race([remoteSave(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {} process.exit(0); });

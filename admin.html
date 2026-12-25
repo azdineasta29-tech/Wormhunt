@@ -40,15 +40,16 @@ function ago(t){if(!t)return'—';const s=(Date.now()-t)/1000|0;return s<60?'ا�
 function render(){
   function sid(i){return 'WH-'+String(i).replace(/[^0-9a-f]/gi,'').slice(0,8).toUpperCase()}
   const q=$('q').value.trim().toLowerCase();
-  const l=players.filter(p=>!q||p.name.toLowerCase().includes(q)||p.id.toLowerCase().includes(q)||sid(p.id).toLowerCase().includes(q));
-  $('list').innerHTML=l.length?l.map(p=>`<div class="p"><div><b>${esc(p.name)}</b>
+  const l=players.filter(p=>!q||p.name.toLowerCase().includes(q)||p.id.toLowerCase().includes(q)||sid(p.id).toLowerCase().includes(q)||(p.acct||'').toLowerCase().includes(q));
+  $('list').innerHTML=l.length?l.map(p=>`<div class="p"><div><b>${esc(p.name)}</b>${p.acct?` <span class="s">👤 ${esc(p.acct)}</span>`:' <span class="s">ضيف</span>'}
     ${p.online?`<span class="tag ${p.playing?'pl':'on'}">${p.playing?'يلعب':'متصل'}</span>`:''}${p.banned?'<span class="tag bn">محظور</span>':''}
     <div class="s">أفضل نتيجة ${p.best} · جولات ${p.games} · آخر ظهور ${ago(p.last)}${p.pending?' · هدايا معلّقة '+p.pending:''}${p.banned&&p.reason?' · السبب: '+esc(p.reason):''}</div><div class="s" style="font-family:monospace">🆔 ${sid(p.id)}</div></div>
     <div class="row">${p.banned?`<button class="gray" onclick="unban('${p.id}')">فك الحظر</button>`:`<button class="red" onclick="ban('${p.id}')">حظر</button>`}
-    <button class="gold" onclick="gift('${p.id}')">🎁</button>${p.online?`<button class="gray" onclick="kick('${p.id}')">طرد</button>`:''}</div></div>`).join(''):'<div class="s">لا يوجد لاعبون بعد</div>';
+    <button class="gold" onclick="gift('${p.id}')">🎁</button>${p.online?`<button class="gray" onclick="kick('${p.id}')">طرد</button>`:''}${p.acct?`<button class="gray" onclick="resetpw('${p.id}')">🔑</button>`:''}</div></div>`).join(''):'<div class="s">لا يوجد لاعبون بعد</div>';
 }
 async function ban(id){const r=prompt('سبب الحظر (اختياري)');if(r===null)return;await api('ban',{id,reason:r});load()}
 async function unban(id){await api('unban',{id});load()}
+async function resetpw(id){const pw=prompt('كلمة السر الجديدة لهذا اللاعب (6 أحرف على الأقل):');if(!pw)return;try{await api('resetpw',{id,password:pw});alert('تم تغيير كلمة السر ✅')}catch(e){alert('فشل: '+(e.message||e))}}
 async function kick(id){await api('kick',{id});load()}
 function gift(id){target=id;$('gt').textContent=id==='*'?'🎁 هدية لكل اللاعبين':'🎁 إرسال هدية';$('gm').style.display='flex'}
 $('giftAll').onclick=()=>gift('*');$('gcancel').onclick=()=>$('gm').style.display='none';

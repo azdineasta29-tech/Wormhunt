@@ -309,11 +309,21 @@ input[type=range]{width:140px;accent-color:var(--ac)}
   <button class="btn" id="claimDaily" style="margin-top:12px">استلم</button>
   <button class="btn sec" data-go="menu" style="margin-top:8px">رجوع</button>
 </div></div>
+<div class="ov sub hide" id="acct"><div class="card" style="max-width:420px">
+  <div class="top"><h2>🔐 حسابك</h2><button class="btn sec sm" data-go="modes">رجوع</button></div>
+  <p style="margin:0 0 5px;font-size:12px;opacity:.9">سجّل دخولك لتلعب أونلاين وتحفظ تقدمك</p>
+  <div style="display:flex;gap:6px;margin-bottom:8px"><button class="btn sm" id="acTabL" style="flex:1">تسجيل الدخول</button><button class="btn sec sm" id="acTabR" style="flex:1">حساب جديد</button></div>
+  <input id="acU" dir="ltr" placeholder="Username" autocomplete="username" autocapitalize="none" maxlength="16" style="width:100%;box-sizing:border-box;margin-bottom:5px;padding:7px 10px;border-radius:10px;border:2px solid #fff6;background:#0b1730;color:#fff;font-size:15px">
+  <input id="acP" dir="ltr" type="password" placeholder="Password" autocomplete="current-password" maxlength="64" style="width:100%;box-sizing:border-box;margin-bottom:5px;padding:7px 10px;border-radius:10px;border:2px solid #fff6;background:#0b1730;color:#fff;font-size:15px">
+  <div id="acMsg" style="min-height:16px;color:#ffd166;font-size:12px;margin-bottom:4px"></div>
+  <button class="btn" id="acGo" style="width:100%">تسجيل الدخول</button>
+</div></div>
 <div class="ov sub hide" id="profile"><div class="card">
   <div class="top"><h2>👤 ملفي الشخصي</h2><button class="btn sec sm" data-go="menu">رجوع</button></div>
   <div style="text-align:center;margin:8px 0"><div id="pfAv" style="font-size:54px;line-height:1">🐛</div><div id="pfName" style="font-size:22px;font-weight:900"></div>
   <div style="display:inline-flex;gap:8px;align-items:center;margin-top:6px;background:rgba(0,0,0,.28);padding:6px 12px;border-radius:12px"><span>🆔</span><b id="pfId" dir="ltr" style="letter-spacing:1.5px;font-size:18px"></b><button class="btn sm" id="pfCopy">نسخ</button></div>
   <div style="font-size:12px;opacity:.8;margin-top:4px">أعطِ هذا المعرّف للإدارة إذا أردت هدية أو مساعدة</div></div>
+  <div id="pfAcct" style="display:flex;justify-content:center;align-items:center;gap:8px;margin:6px 0 8px"><span>👤 <b id="pfAcctName"></b></span><button class="btn sm" id="pfAcctBtn"></button></div>
   <div id="pfStats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px"></div>
 </div></div>
 <div class="ov sub hide" id="vault"><div class="card wide">
@@ -1409,7 +1419,7 @@ function startMusic(){
 }
 function syncMusic(){if(save.set.music)startMusic();else{clearInterval(musicT);musicT=null}}
 addEventListener('pointerdown',startMusic);
-const SCREENS=['menu','shop','upg','set','pause','over','modes','ach','daily','vault','tut','profile'];
+const SCREENS=['menu','shop','upg','set','pause','over','modes','ach','daily','vault','tut','profile','acct'];
 let pvTimer=null;
 const MTHEME={beach:['#7fd8ff','#e6cb8c','#c89a5a','🐚'],night:['#1a3a6a','#10301e','#06150c','✨'],grave:['#5a4f7a','#2e2b3a','#120f1a','🦇'],candy:['#ffc4dd','#ff8fba','#c94f86','🍬'],autumn:['#e8a64a','#a56a2c','#5a3418','🍂'],sea:['#2b92c8','#0f5f8f','#042a45','🫧'],neon:['#3a1a7a','#12102a','#05040f','✦'],classic:['#7fd36a','#3f9a45','#2a6a33','🍃'],ice:['#bfe6ff','#6fb2e6','#3f7fc0','❄'],desert:['#ffd27a','#e0a04a','#a8692c','✨'],lava:['#6a3a30','#3a2220','#1a0f0e','🔥'],space:['#2a2a7a','#12134a','#05060f','⭐']};
 function menuTheme(){
@@ -1453,11 +1463,20 @@ $('bubs').addEventListener('click',e=>{
 const shortId=()=>'WH-'+String(save.pid||'').replace(/[^0-9a-f]/gi,'').slice(0,8).toUpperCase();
 function renderProfile(){
   const xp=save.xp||0,L=1+Math.floor(Math.sqrt(xp/150)),st=save.stats;
-  $('pfName').textContent=save.name||'—';$('pfId').textContent=shortId();
+  $('pfName').textContent=save.name||'—';
+  $('pfAcctName').textContent=NET.acct||(save.acct&&save.acct.u)||'ضيف';
+  $('pfAcctBtn').textContent=(save.acct&&save.acct.u)?'تسجيل الخروج':'تسجيل الدخول';$('pfId').textContent=shortId();
   try{const m=skinById(save.skin).main||'#7CFC9A';$('pfAv').innerHTML=`<div style="width:74px;height:74px;margin:0 auto;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff8,${m} 45%,#0006);border:3px solid #fff8;display:flex;align-items:center;justify-content:center;font-size:38px">🐛</div>`}catch(e){}
   const c=(i,v,l)=>`<div style="background:rgba(0,0,0,.25);border-radius:12px;padding:8px;text-align:center"><div style="font-size:20px">${i}</div><b style="font-size:18px">${v}</b><div style="font-size:12px;opacity:.85">${l}</div></div>`;
   $('pfStats').innerHTML=c('⭐',L,'المستوى')+c('🏆',save.best,'أفضل نتيجة')+c('🎮',st.runs,'جولات')+c('⚔️',st.kills,'إسقاطات')+c('🍎',st.eaten,'طعام')+c('🎨',save.owned.length,'سكينات')+c('🪙',save.coins,'عملات')+c('💎',save.gems,'جواهر');
 }
+$('pfAcctBtn').onclick=()=>{
+  if(save.acct&&save.acct.u){
+    if(!confirm('تسجيل الخروج؟ تقدمك محفوظ في حسابك، وسيُمسح من هذا الجهاز.'))return;
+    syncNow();try{netSend({t:'logout',tok:save.acct.tok})}catch(e){}
+    setTimeout(()=>{try{localStorage.removeItem('wormhunt-save')}catch(e){}location.reload()},500);
+  }else{acTab('L');show('acct')}
+};
 $('pfCopy').onclick=()=>{const t=shortId();try{navigator.clipboard.writeText(t)}catch(e){}toast('تم النسخ: '+t)};
 document.querySelector('.prof .av').addEventListener('click',()=>{show('profile')});
 document.querySelector('.prof .av').style.cursor='pointer';
@@ -1715,6 +1734,7 @@ function updateUI(dt){
 function begin(){
   if((save.mode||'classic')==='online'){
     if(!srvVal()){toast('اكتب عنوان السيرفر في الإعدادات');show('set');return}
+    if(NET.ok&&!NET.acct){acTab('L');show('acct');return}
     if(!NET.ok){
       if(NET.waiting)return;
       NET.waiting=true;if(!NET.ws||NET.ws.readyState>1)netConnect(true);
@@ -1759,6 +1779,27 @@ function netUrl(){
 }
 function netStatus(){const e=$('srvSt');if(!e)return;e.textContent=!srvVal()?'':NET.banned?'⛔ تم حظرك من السيرفر':NET.ok?'🟢 متصل':'🔴 غير متصل'}
 function netSend(o){if(NET.ws&&NET.ws.readyState===1)try{NET.ws.send(JSON.stringify(o))}catch(e){}}
+/* ---------- حسابات اللاعبين ---------- */
+const SYNC_SKIP=['set','pid','acct','introSeen','board'];
+function snapshot(){const o={};for(const k in save)if(!SYNC_SKIP.includes(k))o[k]=save[k];return JSON.parse(JSON.stringify(o))}
+function applyRemoteData(d){for(const k in d)if(!SYNC_SKIP.includes(k))save[k]=d[k];try{refreshCoins()}catch(e){}}
+function scheduleSync(){if(!NET.acct||!NET.ok)return;clearTimeout(NET.st);NET.st=setTimeout(syncNow,4000)}
+function syncNow(){clearTimeout(NET.st);if(NET.acct&&NET.ok)netSend({t:'sync',data:snapshot()})}
+{const _p=persist;persist=function(){_p();scheduleSync()}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)syncNow()});
+let acMode='L';
+function acMsg(t){const e=$('acMsg');if(e)e.textContent=t||''}
+function acTab(m){acMode=m;$('acTabL').className='btn sm'+(m==='L'?'':' sec');$('acTabR').className='btn sm'+(m==='R'?'':' sec');$('acGo').textContent=m==='L'?'تسجيل الدخول':'إنشاء الحساب';$('acP').autocomplete=m==='L'?'current-password':'new-password';acMsg('')}
+$('acTabL').onclick=()=>acTab('L');$('acTabR').onclick=()=>acTab('R');
+$('acGo').onclick=()=>{
+  const u=$('acU').value.trim(),p=$('acP').value;
+  if(!/^[A-Za-z0-9_]{3,16}$/.test(u))return acMsg('الاسم 3-16 حرفاً (إنجليزية وأرقام و _)');
+  if(p.length<6)return acMsg('كلمة السر 6 أحرف على الأقل');
+  if(!NET.ws||NET.ws.readyState!==1)return acMsg('⏳ لا يوجد اتصال بالسيرفر بعد، انتظر قليلاً وحاول');
+  acMsg('...');
+  if(acMode==='R')netSend({t:'register',u,p,id:save.pid,name:save.name||u,data:snapshot()});
+  else{NET.pendingLogin=true;netSend({t:'login',u,p,name:save.name||u})}
+};
 function netConnect(force){
   const url=netUrl();
   if(!url){netStatus();return}
@@ -1768,7 +1809,7 @@ function netConnect(force){
   clearTimeout(NET.timer);NET.ok=false;
   let ws;try{ws=new WebSocket(url)}catch(e){netStatus();return}
   ws.__url=url;NET.ws=ws;
-  ws.onopen=()=>{NET.diag='open';netSend({t:'hello',id:save.pid,name:save.name||'Player'})};
+  ws.onopen=()=>{NET.diag='open';if(save.acct&&save.acct.tok)netSend({t:'auth',u:save.acct.u,tok:save.acct.tok,name:save.name||'Player'});else netSend({t:'hello',id:save.pid,name:save.name||'Player'})};
   ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}netMsg(m)};
   ws.onclose=ev=>{
     if(NET.ws!==ws)return;if(NET.diag!=='open'&&NET.diag!=='welcome')NET.diag='closed '+(ev&&ev.code);else if(!NET.ok)NET.diag='dropped '+(ev&&ev.code);
@@ -1800,6 +1841,20 @@ function remoteWorm(m){
 function netMsg(m){
   switch(m.t){
     case 'welcome':NET.diag='welcome';NET.ok=true;NET.retry=0;NET.banned=false;netStatus();applyGifts(m.gifts);break;
+    case 'authok':
+      NET.diag='welcome';NET.ok=true;NET.retry=0;NET.banned=false;NET.acct=m.u;save.pid=m.pid;
+      if(m.tok)save.acct={u:m.u,tok:m.tok};
+      if(NET.pendingLogin&&m.data){applyRemoteData(m.data)}
+      NET.pendingLogin=false;persist();netStatus();applyGifts(m.gifts);
+      if(state==='menu'&&!$('acct').classList.contains('hide')){acMsg('');show('modes');toast('✅ مرحباً '+m.u)}
+      break;
+    case 'autherr':{
+      NET.pendingLogin=false;
+      const E={wrong:'اسم المستخدم أو كلمة السر غير صحيحة',taken:'الاسم مأخوذ، اختر اسماً آخر',baduser:'الاسم 3-16 حرفاً (إنجليزية وأرقام و _)',badpass:'كلمة السر 6 أحرف على الأقل',toomany:'محاولات كثيرة، حاول بعد قليل',error:'خطأ في السيرفر، حاول مرة أخرى'};
+      if(m.code==='session'){delete save.acct;NET.acct=null;persist();netSend({t:'hello',id:save.pid,name:save.name||'Player'});show('acct');acMsg('انتهت الجلسة، سجّل الدخول من جديد')}
+      else if(m.code==='needlogin'){NET.acct=null;show('acct')}
+      else acMsg(E[m.code]||'تعذر تسجيل الدخول');
+      break}
     case 'gift':applyGifts(m.gifts);break;
     case 'banned':NET.banned=true;NET.ok=false;netStatus();toast('⛔ تم حظرك من السيرفر'+(m.reason?': '+m.reason:''));if(state==='play'&&curMode==='online')killWorm(player,'تم حظرك من السيرفر');break;
     case 'kicked':toast('تم طردك من السيرفر');if(state==='play'&&curMode==='online')killWorm(player,'تم طردك من السيرفر');break;
@@ -2067,6 +2122,18 @@ const LROWS=`إيقاف مؤقت|Pause|Pause|Pausa|Duraklat
 عملات|Coins|Pièces|Monedas|Jeton
 جواهر|Gems|Gemmes|Gemas|Elmas
 تخطي|Skip|Passer|Saltar|Geç
+🔐 حسابك|🔐 Your account|🔐 Votre compte|🔐 Tu cuenta|🔐 Hesabın
+تسجيل الدخول|Log in|Se connecter|Iniciar sesión|Giriş yap
+حساب جديد|New account|Nouveau compte|Cuenta nueva|Yeni hesap
+إنشاء الحساب|Create account|Créer le compte|Crear cuenta|Hesap oluştur
+سجّل دخولك لتلعب أونلاين وتحفظ تقدمك|Log in to play online and save your progress|Connectez-vous pour jouer en ligne et sauvegarder|Inicia sesión para jugar online y guardar tu progreso|Online oynamak ve ilerlemeni kaydetmek için giriş yap
+اسم المستخدم أو كلمة السر غير صحيحة|Wrong username or password|Nom d'utilisateur ou mot de passe incorrect|Usuario o contraseña incorrectos|Kullanıcı adı veya şifre yanlış
+الاسم مأخوذ، اختر اسماً آخر|Username taken, choose another|Nom déjà pris|Nombre ocupado|Kullanıcı adı alınmış
+الاسم 3-16 حرفاً (إنجليزية وأرقام و _)|Username: 3-16 letters, digits or _|Nom: 3-16 lettres, chiffres ou _|Usuario: 3-16 letras, números o _|Kullanıcı adı: 3-16 harf, rakam veya _
+كلمة السر 6 أحرف على الأقل|Password: at least 6 characters|Mot de passe: 6 caractères min.|Contraseña: mínimo 6 caracteres|Şifre: en az 6 karakter
+محاولات كثيرة، حاول بعد قليل|Too many attempts, try later|Trop d'essais, réessayez plus tard|Demasiados intentos, inténtalo luego|Çok fazla deneme, sonra dene
+تسجيل الخروج|Log out|Se déconnecter|Cerrar sesión|Çıkış yap
+ضيف|Guest|Invité|Invitado|Misafir
 إحصائياتك|Your stats|Vos statistiques|Tus estadísticas|İstatistiklerin
 جولات|Rounds|Parties|Partidas|Turlar
 إسقاطات|Takedowns|Victoires|Derribos|Devirmeler
